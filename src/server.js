@@ -1,39 +1,33 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
-import pinoHttp from 'pino-http';
-
-dotenv.config();
+import { connectMongoDB } from './db/connectMongoDB.js';
+import { logger } from './middleware/logger.js';
+import { notFoundHandler } from './middleware/notFoundHandler.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import notesRoutes from './routes/notesRoutes.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(pinoHttp());
-app.use(cors());
+app.use(logger);
 app.use(express.json());
+app.use(cors());
+app.use(notesRoutes);
+app.use(notFoundHandler);
+app.use(errorHandler);
 
-app.get('/notes', (req, res) => {
-  res.status(200).json({ message: 'Retrieved all notes' });
-});
-
-app.get('/notes/:noteId', (req, res) => {
-  res.status(200).json({
-    message: `Retrieved note with ID: ${req.params.noteId}`,
+async function startServer() {
+  await connectMongoDB();
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server is running on port ${server.address().port}`);
   });
-});
+}
 
-app.get('/test-error', () => {
-  throw new Error('Simulated server error');
-});
-
-app.use((req, res) => {
-  res.status(404).json({ message: 'Route not found' });
-});
-
-app.use((err, req, res, next) => {
-  res.status(500).json({ message: err.message });
-});
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Server is running on port ${PORT}`);
+startServer().catch((error) => {
+  // Connection errors may contain credentials; never print the connection URL.
+  console.error(
+    `Server startup failed (${error.name}). Check MONGO_URL and database access.`,
+  );
+  process.exitCode = 1;
 });
