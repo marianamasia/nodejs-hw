@@ -38,7 +38,7 @@ POST accepts a required `title`, optional `content` (default `""`) and optional 
 
 PATCH accepts those same fields without replacing omitted values. It cannot update IDs or timestamps.
 
-Missing notes return `404 { "message": "Note not found" }`. Unknown routes, including `/` and the removed `/test-error`, return `404 { "message": "Route not found" }`. Schema validation failures return 400; unexpected errors return 500. All errors have a JSON `message`.
+Missing notes return `404 { "message": "Note not found" }`. Unknown routes, including `/` and the removed `/test-error`, return `404 { "message": "Route not found" }`. The error handler preserves status codes only for instances of `HttpError` from `http-errors`. All other errors, including Mongoose validation errors, return 500 as required by this homework. All errors have a JSON `message`.
 
 ## Structure
 

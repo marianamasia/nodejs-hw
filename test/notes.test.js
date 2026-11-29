@@ -133,10 +133,10 @@ test(
       await t.test(
         'schema enforces required title and the allowed tags',
         async () => {
-          assert.equal((await request('/notes', 'POST', {})).status, 400);
+          assert.equal((await request('/notes', 'POST', {})).status, 500);
           assert.equal(
             (await request('/notes', 'POST', { title: '   ' })).status,
-            400,
+            500,
           );
           assert.equal(
             (
@@ -144,7 +144,7 @@ test(
                 tag: 'Invalid',
               })
             ).status,
-            400,
+            500,
           );
           assert.equal(
             (await request(`/notes/${created._id}`)).body.tag,
@@ -206,6 +206,30 @@ test(
           });
           assert.equal(result.status, 1);
           assert.ok(!result.stdout.includes('Server is running'));
+        },
+      );
+
+      await t.test(
+        'connection helper itself exits on missing or invalid configuration',
+        () => {
+          for (const url of ['', 'not-a-mongodb-uri']) {
+            const result = spawnSync(
+              process.execPath,
+              [
+                '--input-type=module',
+                '-e',
+                "import { connectMongoDB } from './src/db/connectMongoDB.js'; await connectMongoDB(); console.log('unexpected-success');",
+              ],
+              {
+                env: { ...process.env, MONGO_URL: url },
+                encoding: 'utf8',
+                timeout: 10000,
+              },
+            );
+            assert.equal(result.status, 1);
+            assert.ok(result.stderr.includes('MongoDB connection failed'));
+            assert.ok(!result.stdout.includes('unexpected-success'));
+          }
         },
       );
     } finally {
