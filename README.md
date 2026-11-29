@@ -1,6 +1,6 @@
 # Node.js homework — MongoDB notes API
 
-Module 2 of the GoIT Node.js course, implemented on branch `02-mongodb`. The accepted Express homework remains on `01-express`; `main` is preserved.
+Module 3 of the GoIT Node.js course, implemented on branch `03-validation`. Accepted homework remains on `01-express` and `02-mongodb`; `main` is preserved.
 
 ## Local setup
 
@@ -36,7 +36,36 @@ Import this JSON array into your `notehub` database, collection **`notes`**, usi
 
 POST accepts a required `title`, optional `content` (default `""`) and optional `tag` (default `"Todo"`). Title and content are trimmed. Allowed tags: Work, Personal, Meeting, Shopping, Ideas, Travel, Finance, Health, Important and Todo. Mongoose maintains `createdAt` and `updatedAt`.
 
-PATCH accepts those same fields without replacing omitted values. It cannot update IDs or timestamps.
+PATCH accepts those same fields without replacing omitted values. At least one of `title`, `content` or `tag` is required. Unknown fields are rejected. It cannot update IDs or timestamps.
+
+### Pagination, filters and search
+
+`GET /notes?page=1&perPage=10&tag=Work&search=project` returns:
+
+```json
+{
+  "page": 1,
+  "perPage": 10,
+  "totalNotes": 0,
+  "totalPages": 0,
+  "notes": []
+}
+```
+
+This example shows an empty result; otherwise `notes` contains the matching documents. `totalNotes` and `totalPages` count the filtered results.
+
+- `page`: integer, minimum 1, default 1.
+- `perPage`: integer from 5 to 20, default 10.
+- `tag`: an optional member of `TAGS`.
+- `search`: optional text, including an empty string; case-insensitive matching against both title and content with `$regex`. Regex punctuation is escaped so text such as `[` works literally.
+
+Tag and search filters combine. Pagination is performed in MongoDB with `skip` and `limit`, with stable ordering by `_id`. Empty results return `totalNotes: 0`, `totalPages: 0`, and `notes: []`. The tag field has a MongoDB index.
+
+### Validation
+
+`celebrate(schema)` middleware validates each route before the controller runs. Schemas live in `src/validations/notesValidation.js`: `getAllNotesSchema`, `noteIdSchema`, `createNoteSchema`, and `updateNoteSchema`. The PATCH schema combines route parameters and body validation. ID validation uses Mongoose `isValidObjectId`.
+
+`errors()` from celebrate is installed before the generic error handler. Invalid query parameters, malformed IDs, missing POST titles, invalid tags, and empty PATCH bodies return HTTP 400 with celebrate validation details.
 
 Missing notes return `404 { "message": "Note not found" }`. Unknown routes, including `/` and the removed `/test-error`, return `404 { "message": "Route not found" }`. The error handler preserves status codes only for instances of `HttpError` from `http-errors`. All other errors, including Mongoose validation errors, return 500 as required by this homework. All errors have a JSON `message`.
 
@@ -44,6 +73,7 @@ Missing notes return `404 { "message": "Note not found" }`. Unknown routes, incl
 
 ```text
 src/
+  constants/tags.js
   controllers/notesController.js
   db/connectMongoDB.js
   middleware/errorHandler.js
@@ -51,6 +81,7 @@ src/
   middleware/notFoundHandler.js
   models/note.js
   routes/notesRoutes.js
+  validations/notesValidation.js
   server.js
 ```
 
@@ -64,13 +95,13 @@ npm run format:check
 npm test
 ```
 
-Tests start a real disposable MongoDB using `mongodb-memory-server`, import the course dataset and launch the actual HTTP server. They verify CRUD, default values, trimming, timestamps, persistence after an HTTP server restart, schema validation, CORS, 404/500 responses and startup failure without `MONGO_URL`. They do not connect to Atlas or modify real notes. On the first run the test tool downloads the official MongoDB binary.
+Tests start a real disposable MongoDB using `mongodb-memory-server`, import the course dataset and launch the actual HTTP server. They verify CRUD, pagination boundaries, combined filters and searches, literal search punctuation, query and body validation, ID validation, default values, trimming, timestamps, persistence after an HTTP server restart, CORS, missing-note responses and startup failure without `MONGO_URL`. They do not connect to Atlas or modify real notes. On the first run the test tool downloads the official MongoDB binary.
 
 ## Render deployment
 
 Configure the web service with:
 
-- Branch: `02-mongodb`
+- Branch: `03-validation`
 - Build command: `npm ci --omit=dev`
 - Start command: `npm start`
 - Health check path: `/notes`
@@ -81,7 +112,7 @@ Render supplies `PORT`. Configure Atlas Network Access so the service can reach 
 
 After deployment, verify all five routes and submit:
 
-- https://github.com/marianamasia/nodejs-hw/tree/02-mongodb
+- https://github.com/marianamasia/nodejs-hw/tree/03-validation
 - The deployed Render service URL
 
 Wait at least five minutes after a GitHub push before submitting for review.

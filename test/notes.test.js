@@ -76,14 +76,107 @@ test(
       let created;
 
       await t.test(
-        'lists the course seed dataset as a JSON array',
+        'returns default pagination and numeric metadata',
         async () => {
           const response = await request('/notes');
           assert.equal(response.status, 200);
-          assert.equal(response.body.length, notes.length);
-          assert.ok(response.body.every((note) => note._id && note.title));
+          assert.equal(response.body.page, 1);
+          assert.equal(response.body.perPage, 10);
+          assert.equal(response.body.totalNotes, notes.length);
+          assert.equal(response.body.totalPages, Math.ceil(notes.length / 10));
+          assert.equal(response.body.notes.length, 10);
+          assert.ok(
+            response.body.notes.every((note) => note._id && note.title),
+          );
         },
       );
+
+      await t.test(
+        'pagination boundaries and pages do not overlap',
+        async () => {
+          const first = await request('/notes?page=1&perPage=5');
+          const second = await request('/notes?page=2&perPage=5');
+          assert.equal(first.status, 200);
+          assert.equal(second.status, 200);
+          assert.equal(second.body.page, 2);
+          assert.equal(second.body.perPage, 5);
+          assert.equal(first.body.totalPages, Math.ceil(notes.length / 5));
+          assert.equal(first.body.notes.length, 5);
+          assert.equal(second.body.notes.length, 5);
+          const ids = new Set(first.body.notes.map((note) => note._id));
+          assert.ok(second.body.notes.every((note) => !ids.has(note._id)));
+          const beyond = await request('/notes?page=999');
+          assert.deepEqual(beyond.body.notes, []);
+          assert.equal(beyond.body.totalNotes, notes.length);
+          assert.equal(
+            (await request('/notes?perPage=20')).body.notes.length,
+            20,
+          );
+        },
+      );
+
+      await t.test(
+        'tag and case-insensitive title/content searches combine',
+        async () => {
+          for (const [tag, search] of [
+            ['Work', ''],
+            ['', 'MILK'],
+            ['', 'meeting'],
+            ['Work', 'project'],
+          ]) {
+            const expected = notes.filter(
+              (note) =>
+                (!tag || note.tag === tag) &&
+                (!search ||
+                  [note.title, note.content].some((text) =>
+                    text.toLowerCase().includes(search.toLowerCase()),
+                  )),
+            );
+            const query = new URLSearchParams({ perPage: '20', search });
+            if (tag) query.set('tag', tag);
+            const response = await request('/notes?' + query);
+            assert.equal(response.status, 200);
+            assert.equal(response.body.totalNotes, expected.length);
+            assert.equal(
+              response.body.totalPages,
+              Math.ceil(expected.length / 20),
+            );
+            assert.deepEqual(
+              response.body.notes.map((note) => note.title),
+              expected.slice(0, 20).map((note) => note.title),
+            );
+          }
+          const empty = await request(
+            '/notes?search=definitely-no-matching-note-xyz',
+          );
+          assert.deepEqual(empty.body, {
+            page: 1,
+            perPage: 10,
+            totalNotes: 0,
+            totalPages: 0,
+            notes: [],
+          });
+        },
+      );
+
+      await t.test('invalid query values are rejected with 400', async () => {
+        for (const query of [
+          'page=0',
+          'page=-1',
+          'page=1.5',
+          'page=abc',
+          'perPage=4',
+          'perPage=21',
+          'perPage=7.5',
+          'tag=Unknown',
+          'page=1&page=2',
+          'search[]=hello',
+        ]) {
+          const response = await request('/notes?' + query);
+          assert.equal(response.status, 400, query);
+          assert.equal(response.body.error, 'Bad Request', query);
+        }
+      });
 
       await t.test(
         'creates a trimmed note with defaults and timestamps',
@@ -109,7 +202,6 @@ test(
           const response = await request(`/notes/${created._id}`, 'PATCH', {
             content: '  Updated content  ',
             tag: 'Ideas',
-            createdAt: '2000-01-01',
           });
           assert.equal(response.status, 200);
           assert.equal(response.body.title, created.title);
@@ -131,12 +223,12 @@ test(
       );
 
       await t.test(
-        'schema enforces required title and the allowed tags',
+        'celebrate rejects invalid note bodies before writing to MongoDB',
         async () => {
-          assert.equal((await request('/notes', 'POST', {})).status, 500);
+          assert.equal((await request('/notes', 'POST', {})).status, 400);
           assert.equal(
             (await request('/notes', 'POST', { title: '   ' })).status,
-            500,
+            400,
           );
           assert.equal(
             (
@@ -144,7 +236,7 @@ test(
                 tag: 'Invalid',
               })
             ).status,
-            500,
+            400,
           );
           assert.equal(
             (await request(`/notes/${created._id}`)).body.tag,
@@ -152,6 +244,69 @@ test(
           );
         },
       );
+
+      await t.test(
+        'PATCH validates both the ID and a nonempty body',
+        async () => {
+          for (const method of ['GET', 'PATCH', 'DELETE']) {
+            const response = await request(
+              '/notes/not-an-id',
+              method,
+              method === 'PATCH' ? { title: 'Valid' } : undefined,
+            );
+            assert.equal(response.status, 400, method);
+          }
+          for (const body of [
+            {},
+            { createdAt: '2000-01-01' },
+            { title: '' },
+            { title: 123 },
+            { content: null },
+            { tag: 'Unknown' },
+          ]) {
+            assert.equal(
+              (await request(`/notes/${created._id}`, 'PATCH', body)).status,
+              400,
+            );
+          }
+          assert.equal(
+            (await request(`/notes/${created._id}`, 'PATCH')).status,
+            400,
+          );
+          assert.equal((await request('/notes', 'POST')).status, 400);
+          assert.equal(
+            (
+              await request('/notes', 'POST', {
+                title: 'Valid',
+                tag: 'Unknown',
+              })
+            ).status,
+            400,
+          );
+          const update = await request(`/notes/${created._id}`, 'PATCH', {
+            content: '',
+          });
+          assert.equal(update.status, 200);
+          assert.equal(update.body.content, '');
+          assert.equal(update.body.title, 'Test note');
+        },
+      );
+
+      await t.test('regex punctuation in search is literal text', async () => {
+        const title = 'Literal [query] (a+b).*';
+        const note = await request('/notes', 'POST', { title });
+        assert.equal(note.status, 201);
+        try {
+          const found = await request(
+            '/notes?search=' + encodeURIComponent('[query] (a+b).*'),
+          );
+          assert.equal(found.status, 200);
+          assert.equal(found.body.totalNotes, 1);
+          assert.equal(found.body.notes[0]._id, note.body._id);
+        } finally {
+          await request('/notes/' + note.body._id, 'DELETE');
+        }
+      });
 
       await t.test(
         'deletes and returns the note; missing records are 404',
@@ -186,10 +341,10 @@ test(
       );
 
       await t.test(
-        'unexpected errors use JSON 500 without crashing the server',
+        'malformed IDs are validation errors without crashing the server',
         async () => {
           const error = await request('/notes/not-an-object-id');
-          assert.equal(error.status, 500);
+          assert.equal(error.status, 400);
           assert.equal(typeof error.body.message, 'string');
           assert.equal((await request('/notes')).status, 200);
           assert.ok(output.includes('request completed'));

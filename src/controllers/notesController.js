@@ -2,8 +2,34 @@ import createHttpError from 'http-errors';
 import { Note } from '../models/note.js';
 
 export const getAllNotes = async (req, res) => {
-  const notes = await Note.find();
-  res.status(200).json(notes);
+  const { page, perPage, tag, search } = req.query;
+  const filter = {};
+
+  if (tag) filter.tag = tag;
+  if (search) {
+    // Search is text, so regex punctuation must be matched literally.
+    const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    filter.$or = [
+      { title: { $regex: escapedSearch, $options: 'i' } },
+      { content: { $regex: escapedSearch, $options: 'i' } },
+    ];
+  }
+
+  const [notes, totalNotes] = await Promise.all([
+    Note.find(filter)
+      .sort({ _id: 1 })
+      .skip((page - 1) * perPage)
+      .limit(perPage),
+    Note.countDocuments(filter),
+  ]);
+
+  res.status(200).json({
+    page,
+    perPage,
+    totalNotes,
+    totalPages: Math.ceil(totalNotes / perPage),
+    notes,
+  });
 };
 
 export const getNoteById = async (req, res) => {
