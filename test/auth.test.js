@@ -7,6 +7,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { User } from '../src/models/user.js';
 import { Session } from '../src/models/session.js';
+import { Note } from '../src/models/note.js';
 import { FIFTEEN_MINUTES, ONE_DAY } from '../src/constants/time.js';
 
 const cookiesFrom = (response) =>
@@ -28,6 +29,7 @@ test(
       const mongoUrl = database.getUri('auth_test');
       await mongoose.connect(mongoUrl);
       await User.init();
+      await Note.init();
       child = spawn(process.execPath, ['src/server.js'], {
         env: { ...process.env, PORT: '0', MONGO_URL: mongoUrl },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -95,6 +97,20 @@ test(
       let aliceCookies;
       let bobCookies;
       let privateNote;
+
+      await t.test(
+        'notes have separate tag and userId indexes in MongoDB',
+        async () => {
+          const indexes = await Note.collection.indexes();
+          for (const field of ['tag', 'userId']) {
+            assert.ok(
+              indexes.some(
+                ({ key }) => Object.keys(key).length === 1 && key[field] === 1,
+              ),
+            );
+          }
+        },
+      );
 
       await t.test('health check stays public without a session', async () => {
         const response = await request('/health');
@@ -225,6 +241,29 @@ test(
             }),
             401,
             'Missing access token',
+          );
+        },
+      );
+
+      await t.test(
+        'authentication requires a valid sessionId matching the access token',
+        async () => {
+          const accessToken = cookieValue(aliceCookies, 'accessToken');
+          for (const cookies of [
+            `accessToken=${accessToken}`,
+            `accessToken=${accessToken}; sessionId=invalid`,
+            `accessToken=${accessToken}; sessionId=000000000000000000000000`,
+            `accessToken=${accessToken}; sessionId=j:%7B%22%24ne%22%3Anull%7D`,
+          ]) {
+            expectError(
+              await request('/notes', { cookies }),
+              401,
+              'Session not found',
+            );
+          }
+          assert.equal(
+            (await request('/notes', { cookies: aliceCookies })).status,
+            200,
           );
         },
       );
@@ -419,19 +458,36 @@ test(
       );
 
       await t.test(
-        'expired refresh token is rejected with the required message',
+        'expired refresh deletes the session and expires all three cookies before 401',
         async () => {
           await Session.findByIdAndUpdate(
             cookieValue(aliceCookies, 'sessionId'),
             { refreshTokenValidUntil: new Date(Date.now() - 1000) },
           );
+          const expired = await request('/auth/refresh', {
+            method: 'POST',
+            cookies: aliceCookies,
+          });
+          expectError(expired, 401, 'Session token expired');
+          assert.equal(
+            await Session.findById(cookieValue(aliceCookies, 'sessionId')),
+            null,
+          );
+          assert.equal(expired.cookies.length, 3);
+          for (const name of ['sessionId', 'accessToken', 'refreshToken']) {
+            const cookie = expired.cookies.find((value) =>
+              value.startsWith(`${name}=`),
+            );
+            assert.ok(cookie?.startsWith(`${name}=;`));
+            assert.match(cookie, /Expires=Thu, 01 Jan 1970/i);
+            assert.match(cookie, /HttpOnly/i);
+            assert.match(cookie, /Secure/i);
+            assert.match(cookie, /SameSite=None/i);
+          }
           expectError(
-            await request('/auth/refresh', {
-              method: 'POST',
-              cookies: aliceCookies,
-            }),
+            await request('/notes', { cookies: aliceCookies }),
             401,
-            'Session token expired',
+            'Session not found',
           );
           const login = await request('/auth/login', {
             method: 'POST',

@@ -3,7 +3,12 @@ import { TAGS } from '../constants/tags.js';
 
 const noteSchema = new Schema(
   {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      index: true,
+    },
     title: { type: String, required: true, trim: true },
     content: { type: String, default: '', trim: true },
     tag: {

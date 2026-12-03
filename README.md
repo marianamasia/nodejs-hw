@@ -29,9 +29,9 @@ Register with `POST /auth/register` or log in with `POST /auth/login`, sending a
 | POST   | `/auth/logout`   | 204, no body                              |
 | GET    | `/health`        | 200, `{ "status": "ok" }`                 |
 
-Registration, login and refresh set three cookies: `accessToken` (15 minutes), `refreshToken` and `sessionId` (one day). All use `HttpOnly`, `Secure` and `SameSite=None`. Use HTTPS for deployed requests and preserve cookies between requests in your API client. Refresh and logout take their credentials from cookies, without a request body. Login replaces previous sessions, refresh rotates credentials, and logout deletes the session and clears all three cookies.
+Registration, login and refresh set three cookies: `accessToken` (15 minutes), `refreshToken` and `sessionId` (one day). All use `HttpOnly`, `Secure` and `SameSite=None`. Use HTTPS for deployed requests and preserve cookies between requests in your API client. Refresh and logout take their credentials from cookies, without a request body. Login replaces previous sessions, refresh rotates credentials, and logout deletes the session and clears all three cookies. An expired refresh token also deletes its session and clears all three cookies before returning 401.
 
-All notes routes require the access cookie. Each user can list, read, create, update and delete only their own notes. Foreign notes return the same 404 as nonexistent notes. Existing course notes without `userId` remain in the database but are not exposed to users; a newly registered account starts with an empty list. No migration or automatic seeding modifies existing data.
+All notes routes require both accessToken and sessionId cookies matching the same session. Each user can list, read, create, update and delete only their own notes. Foreign notes return the same 404 as nonexistent notes. Existing course notes without `userId` remain in the database but are not exposed to users; a newly registered account starts with an empty list. No migration or automatic seeding modifies existing data.
 
 ## API
 
@@ -68,7 +68,7 @@ This example shows an empty result; otherwise `notes` contains the matching docu
 - `tag`: an optional member of `TAGS`.
 - `search`: optional text, including an empty string; case-insensitive matching against both title and content with `$regex`. Regex punctuation is escaped so text such as `[` works literally.
 
-Tag and search filters combine. Pagination is performed in MongoDB with `skip` and `limit`, with stable ordering by `_id`. Empty results return `totalNotes: 0`, `totalPages: 0`, and `notes: []`. The tag field has a MongoDB index.
+Tag and search filters combine. Pagination is performed in MongoDB with `skip` and `limit`, with stable ordering by `_id`. Empty results return `totalNotes: 0`, `totalPages: 0`, and `notes: []`. The tag and userId fields each have a separate MongoDB index.
 
 ### Validation
 

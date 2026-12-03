@@ -54,6 +54,10 @@ export const refreshUserSession = async (req, res) => {
   const session = await Session.findOne({ _id: sessionId, refreshToken });
   if (!session) throw createHttpError(401, 'Session not found');
   if (session.refreshTokenValidUntil.getTime() <= Date.now()) {
+    await Session.deleteOne({ _id: session._id });
+    for (const name of ['sessionId', 'accessToken', 'refreshToken']) {
+      res.clearCookie(name, SESSION_COOKIE_OPTIONS);
+    }
     throw createHttpError(401, 'Session token expired');
   }
 
