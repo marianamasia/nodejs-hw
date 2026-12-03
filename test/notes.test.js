@@ -16,6 +16,7 @@ test(
     let child;
     let baseUrl;
     let output = '';
+    let cookies = '';
 
     const stopServer = async () => {
       if (child && child.exitCode === null) {
@@ -60,19 +61,30 @@ test(
         headers: {
           'Content-Type': 'application/json',
           Origin: 'https://example.com',
+          Cookie: cookies,
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       assert.equal(response.headers.get('access-control-allow-origin'), '*');
+      const setCookies = response.headers.getSetCookie();
+      if (setCookies.length)
+        cookies = setCookies.map((value) => value.split(';')[0]).join('; ');
       return { status: response.status, body: await response.json() };
     };
 
     try {
       const notes = JSON.parse(await readFile('notes.json', 'utf8'));
       await mongoose.connect(mongoUrl);
-      await Note.insertMany(notes);
-      await mongoose.disconnect();
       await startServer();
+      const registered = await request('/auth/register', 'POST', {
+        email: 'notes-suite@example.com',
+        password: 'Test-notes-password-123',
+      });
+      assert.equal(registered.status, 201);
+      await Note.insertMany(
+        notes.map((note) => ({ ...note, userId: registered.body._id })),
+      );
+      await mongoose.disconnect();
       let created;
 
       await t.test(

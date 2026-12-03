@@ -1,6 +1,6 @@
 # Node.js homework — MongoDB notes API
 
-Module 3 of the GoIT Node.js course, implemented on branch `03-validation`. Accepted homework remains on `01-express` and `02-mongodb`; `main` is preserved.
+Module 4 of the GoIT Node.js course, implemented on branch `04-auth`. Previous homework remains on its original branches; `main` is preserved.
 
 ## Local setup
 
@@ -17,22 +17,31 @@ npm run dev
 
 `npm start` runs the server without nodemon. The HTTP server starts only after MongoDB connects successfully. Missing or invalid database configuration prevents startup.
 
-## Import course notes
+## Authentication
 
-The root `notes.json` is the dataset supplied in the assignment:
-https://gist.github.com/luxplanjay/835b2118f9beb74e2479bf49133806c3
+Register with `POST /auth/register` or log in with `POST /auth/login`, sending a JSON body containing `email` and `password`. Registration requires at least eight password characters. Passwords are hashed with bcrypt and excluded from user responses. A new user's username defaults to their email.
 
-Import this JSON array into your `notehub` database, collection **`notes`**, using MongoDB Compass or the Atlas data explorer. In Compass, select the collection, then **Add Data → Import JSON or CSV file**. Import once to avoid duplicates. The app never automatically seeds or replaces an existing database.
+| Method | Path             | Success response                          |
+| ------ | ---------------- | ----------------------------------------- |
+| POST   | `/auth/register` | 201, user without password                |
+| POST   | `/auth/login`    | 200, user without password                |
+| POST   | `/auth/refresh`  | 200, `{ "message": "Session refreshed" }` |
+| POST   | `/auth/logout`   | 204, no body                              |
+| GET    | `/health`        | 200, `{ "status": "ok" }`                 |
+
+Registration, login and refresh set three cookies: `accessToken` (15 minutes), `refreshToken` and `sessionId` (one day). All use `HttpOnly`, `Secure` and `SameSite=None`. Use HTTPS for deployed requests and preserve cookies between requests in your API client. Refresh and logout take their credentials from cookies, without a request body. Login replaces previous sessions, refresh rotates credentials, and logout deletes the session and clears all three cookies.
+
+All notes routes require the access cookie. Each user can list, read, create, update and delete only their own notes. Foreign notes return the same 404 as nonexistent notes. Existing course notes without `userId` remain in the database but are not exposed to users; a newly registered account starts with an empty list. No migration or automatic seeding modifies existing data.
 
 ## API
 
-| Method | Path             | Success response       |
-| ------ | ---------------- | ---------------------- |
-| GET    | `/notes`         | 200, an array of notes |
-| GET    | `/notes/:noteId` | 200, a note object     |
-| POST   | `/notes`         | 201, the created note  |
-| PATCH  | `/notes/:noteId` | 200, the updated note  |
-| DELETE | `/notes/:noteId` | 200, the deleted note  |
+| Method | Path             | Success response      |
+| ------ | ---------------- | --------------------- |
+| GET    | `/notes`         | 200, paginated notes  |
+| GET    | `/notes/:noteId` | 200, a note object    |
+| POST   | `/notes`         | 201, the created note |
+| PATCH  | `/notes/:noteId` | 200, the updated note |
+| DELETE | `/notes/:noteId` | 200, the deleted note |
 
 POST accepts a required `title`, optional `content` (default `""`) and optional `tag` (default `"Todo"`). Title and content are trimmed. Allowed tags: Work, Personal, Meeting, Shopping, Ideas, Travel, Finance, Health, Important and Todo. Mongoose maintains `createdAt` and `updatedAt`.
 
@@ -73,15 +82,14 @@ Missing notes return `404 { "message": "Note not found" }`. Unknown routes, incl
 
 ```text
 src/
-  constants/tags.js
-  controllers/notesController.js
+  constants/{tags,time}.js
+  controllers/{authController,notesController}.js
   db/connectMongoDB.js
-  middleware/errorHandler.js
-  middleware/logger.js
-  middleware/notFoundHandler.js
-  models/note.js
-  routes/notesRoutes.js
-  validations/notesValidation.js
+  middleware/{authenticate,errorHandler,logger,notFoundHandler}.js
+  models/{note,user,session}.js
+  routes/{authRoutes,notesRoutes}.js
+  services/auth.js
+  validations/{authValidation,notesValidation}.js
   server.js
 ```
 
@@ -95,24 +103,26 @@ npm run format:check
 npm test
 ```
 
-Tests start a real disposable MongoDB using `mongodb-memory-server`, import the course dataset and launch the actual HTTP server. They verify CRUD, pagination boundaries, combined filters and searches, literal search punctuation, query and body validation, ID validation, default values, trimming, timestamps, persistence after an HTTP server restart, CORS, missing-note responses and startup failure without `MONGO_URL`. They do not connect to Atlas or modify real notes. On the first run the test tool downloads the official MongoDB binary.
+Tests start a real disposable MongoDB using `mongodb-memory-server`, import the course dataset and launch the actual HTTP server. They verify password hashing, secure cookies, login, refresh, expiration, logout, private note ownership, and CRUD, pagination boundaries, combined filters and searches, literal search punctuation, query and body validation, ID validation, default values, trimming, timestamps, persistence after an HTTP server restart, CORS, missing-note responses and startup failure without `MONGO_URL`. They do not connect to Atlas or modify real notes. On the first run the test tool downloads the official MongoDB binary.
 
 ## Render deployment
 
 Configure the web service with:
 
-- Branch: `03-validation`
+- Branch: `04-auth`
 - Build command: `npm ci --omit=dev`
 - Start command: `npm start`
-- Health check path: `/notes`
+- Health check path: `/health` (public; `/notes` now requires authentication)
 - Instance type: Free
 - Environment variable: `MONGO_URL`, containing the real Atlas connection string
 
 Render supplies `PORT`. Configure Atlas Network Access so the service can reach the cluster. Never commit `.env` or paste database credentials into public messages. The app uses the collection `notes` in the database named in `MONGO_URL`.
 
-After deployment, verify all five routes and submit:
+No new environment variables are required for authentication. Tokens are generated by Node.js crypto and sessions are stored in MongoDB. HTTP logs redact authentication cookies and authorization headers.
 
-- https://github.com/marianamasia/nodejs-hw/tree/03-validation
+After deployment, verify authentication and all five notes routes and submit:
+
+- https://github.com/marianamasia/nodejs-hw/tree/04-auth
 - The deployed Render service URL
 
 Wait at least five minutes after a GitHub push before submitting for review.
