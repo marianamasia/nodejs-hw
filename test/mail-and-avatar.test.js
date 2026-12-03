@@ -15,6 +15,7 @@ import authRoutes from '../src/routes/authRoutes.js';
 import userRoutes from '../src/routes/userRoutes.js';
 import notesRoutes from '../src/routes/notesRoutes.js';
 import { errorHandler } from '../src/middleware/errorHandler.js';
+import { handleUploadError } from '../src/middleware/multer.js';
 import { User } from '../src/models/user.js';
 import { Session } from '../src/models/session.js';
 
@@ -86,6 +87,7 @@ test(
         userRoutes,
         notesRoutes,
         errors(),
+        handleUploadError,
         errorHandler,
       );
       server = app.listen(0, '127.0.0.1');

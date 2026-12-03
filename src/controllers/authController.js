@@ -34,6 +34,7 @@ export const requestResetEmail = async (req, res) => {
         resetLink: resetLink.toString(),
       });
       await sendEmail({
+        from: process.env.SMTP_FROM,
         to: user.email,
         subject: 'Reset your NoteHub password',
         html,
