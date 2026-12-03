@@ -144,12 +144,23 @@ test(
             {},
             { token: 'bad' },
             { password: 'new-password' },
+            { token: 'bad', password: '' },
+            { token: 'bad', password: '1' },
+            { token: 'bad', password: '1234567' },
           ]) {
             assert.equal(
               (await request('/auth/reset-password', { body })).status,
               400,
             );
           }
+          // Eight characters pass body validation and reach JWT verification.
+          const boundary = await request('/auth/reset-password', {
+            body: { token: 'bad', password: '12345678' },
+          });
+          assert.equal(boundary.status, 401);
+          assert.deepEqual(boundary.body, {
+            message: 'Invalid or expired token',
+          });
         },
       );
       await t.test(
